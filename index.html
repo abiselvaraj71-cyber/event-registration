@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Browse upcoming events and reserve your place.">
+    <title>Gather - Event registration</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/script.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Gather home">gather<span>.</span></a>
+      <a class="header-link" href="#events">Explore events</a>
+    </header>
+
+    <main>
+      <section class="hero">
+        <p class="eyebrow">Make room for something memorable</p>
+        <h1>Good things happen <span>when we gather.</span></h1>
+        <p class="hero-copy">Find your next favorite experience and save your spot in just a few clicks.</p>
+        <a class="button button-light" href="#events">Find an event <span aria-hidden="true">↓</span></a>
+        <div class="hero-decoration decoration-one" aria-hidden="true"></div>
+        <div class="hero-decoration decoration-two" aria-hidden="true"></div>
+      </section>
+
+      <section class="events-section section-wrap" id="events">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">On the calendar</p>
+            <h2>Upcoming events</h2>
+          </div>
+          <p class="section-note">A little inspiration for your next day out.</p>
+        </div>
+        <p class="notice" id="events-status" role="status" aria-live="polite">Loading events…</p>
+        <div class="event-grid" id="event-list"></div>
+      </section>
+
+      <section class="registration-section" id="register">
+        <div class="registration-inner section-wrap">
+          <div class="registration-intro">
+            <p class="eyebrow">Your next plan starts here</p>
+            <h2>Save your spot.</h2>
+            <p>Choose an event and leave us your details. We’ll keep your registration safe.</p>
+          </div>
+          <form id="registration-form" class="registration-form">
+            <label for="event">Event</label>
+            <select id="event" name="eventId" required>
+              <option value="">Choose an event</option>
+            </select>
+
+            <label for="name">Your name</label>
+            <input id="name" name="name" type="text" autocomplete="name" maxlength="100" required>
+
+            <label for="email">Email address</label>
+            <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>
+
+            <button class="button button-dark" id="submit-button" type="submit">Register for event <span aria-hidden="true">→</span></button>
+            <p class="form-message" id="registration-status" role="status" aria-live="polite"></p>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <a class="brand" href="/">gather<span>.</span></a>
+      <p>Find your people. Make a day of it.</p>
+    </footer>
+  </body>
+</html>
