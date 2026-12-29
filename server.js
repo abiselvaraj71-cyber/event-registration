@@ -6,34 +6,91 @@ const app = express();
 const port = Number(process.env.PORT) || 3000;
 const mongoUri = process.env.MONGODB_URI;
 const databaseName = process.env.MONGODB_DB || "gather";
+const publicDirectory = path.join(__dirname, "public");
 
-if (!mongoUri) {
-  throw new Error("MONGODB_URI is required. Set it in your environment or .env file.");
+let client = null;
+let initPromise = null;
+
+function createHttpError(message, status) {
+  const error = new Error(message);
+  error.status = status;
+  error.expose = true;
+  return error;
 }
 
-const client = new MongoClient(mongoUri);
-const publicDirectory = __dirname;
-const database = () => client.db(databaseName);
+function daysFromNow(days) {
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+}
+
+async function seedEventsIfEmpty(db) {
+  const events = db.collection("events");
+  if (await events.countDocuments() > 0) {
+    return;
+  }
+
+  await events.insertMany([
+    {
+      title: "Coffee & Conversation",
+      description: "Meet new people over a relaxed morning coffee and good conversation.",
+      date: daysFromNow(7),
+      location: "The Greenhouse Cafe",
+    },
+    {
+      title: "Creative Sunday Workshop",
+      description: "Spend an afternoon making something by hand in a friendly studio.",
+      date: daysFromNow(14),
+      location: "Northside Art Studio",
+    },
+    {
+      title: "Evening in the Garden",
+      description: "Enjoy an easygoing evening outdoors with music and local food.",
+      date: daysFromNow(21),
+      location: "Riverside Community Garden",
+    },
+  ]);
+}
+
+async function getDatabase() {
+  if (!mongoUri) {
+    throw createHttpError(
+      "MONGODB_URI is not configured. Add it in your .env file or Vercel Environment Variables.",
+      500,
+    );
+  }
+
+  if (!initPromise) {
+    const nextClient = new MongoClient(mongoUri);
+    client = nextClient;
+    initPromise = (async () => {
+      await nextClient.connect();
+      const db = nextClient.db(databaseName);
+      await db.collection("registrations").createIndex(
+        { eventId: 1, email: 1 },
+        { unique: true },
+      );
+      await seedEventsIfEmpty(db);
+      return db;
+    })().catch(async (error) => {
+      initPromise = null;
+      if (client === nextClient) {
+        client = null;
+      }
+      await nextClient.close().catch(() => {});
+      throw error;
+    });
+  }
+
+  return initPromise;
+}
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "16kb" }));
-
-app.get("/", (request, response) => {
-  response.sendFile(path.join(publicDirectory, "index.html"));
-});
-
-app.get("/style.css", (request, response) => {
-  response.sendFile(path.join(publicDirectory, "style.css"));
-});
-
-app.get("/script.js", (request, response) => {
-  response.sendFile(path.join(publicDirectory, "script.js"));
-});
+app.use(express.static(publicDirectory));
 
 app.get("/api/events", async (request, response, next) => {
   try {
-    const events = await client
-      .db(databaseName)
+    const db = await getDatabase();
+    const events = await db
       .collection("events")
       .find({ date: { $gte: new Date() } })
       .sort({ date: 1 })
@@ -68,7 +125,8 @@ app.post("/api/registrations", async (request, response, next) => {
   }
 
   try {
-    const selectedEvent = await database().collection("events").findOne({
+    const db = await getDatabase();
+    const selectedEvent = await db.collection("events").findOne({
       _id: new ObjectId(eventId),
       date: { $gte: new Date() },
     });
@@ -77,7 +135,7 @@ app.post("/api/registrations", async (request, response, next) => {
       return response.status(404).json({ error: "That event is no longer available." });
     }
 
-    await database().collection("registrations").insertOne({
+    await db.collection("registrations").insertOne({
       eventId: selectedEvent._id,
       name: normalizedName,
       email: normalizedEmail,
@@ -98,68 +156,42 @@ app.use((error, request, response, next) => {
   if (response.headersSent) {
     return next(error);
   }
-  const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500
+  const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 600
     ? error.status
     : 500;
-  response.status(status).json({
-    error: status < 500 ? "The request body is invalid or too large." : "The server could not complete your request.",
-  });
+  let message = "The server could not complete your request.";
+  if (error.expose && error.message) {
+    message = error.message;
+  } else if (status < 500) {
+    message = "The request body is invalid or too large.";
+  }
+  response.status(status).json({ error: message });
 });
 
-function daysFromNow(days) {
-  return new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-}
-
-async function seedEventsIfEmpty() {
-  const events = database().collection("events");
-  if (await events.countDocuments() > 0) {
-    return;
-  }
-
-  await events.insertMany([
-    {
-      title: "Coffee & Conversation",
-      description: "Meet new people over a relaxed morning coffee and good conversation.",
-      date: daysFromNow(7),
-      location: "The Greenhouse Cafe",
-    },
-    {
-      title: "Creative Sunday Workshop",
-      description: "Spend an afternoon making something by hand in a friendly studio.",
-      date: daysFromNow(14),
-      location: "Northside Art Studio",
-    },
-    {
-      title: "Evening in the Garden",
-      description: "Enjoy an easygoing evening outdoors with music and local food.",
-      date: daysFromNow(21),
-      location: "Riverside Community Garden",
-    },
-  ]);
-}
-
 async function start() {
-  await client.connect();
-  await database().collection("registrations").createIndex(
-    { eventId: 1, email: 1 },
-    { unique: true },
-  );
-  await seedEventsIfEmpty();
-
+  await getDatabase();
   app.listen(port, () => {
     console.log(`Event registration app is running at http://localhost:${port}`);
   });
 }
 
-start().catch(async (error) => {
-  console.error("Could not start the app:", error);
-  await client.close();
-  process.exitCode = 1;
-});
-
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.on(signal, async () => {
-    await client.close();
-    process.exit(0);
+if (require.main === module) {
+  start().catch(async (error) => {
+    console.error("Could not start the app:", error);
+    if (client) {
+      await client.close().catch(() => {});
+    }
+    process.exitCode = 1;
   });
+
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.on(signal, async () => {
+      if (client) {
+        await client.close().catch(() => {});
+      }
+      process.exit(0);
+    });
+  }
 }
+
+module.exports = app;
